@@ -1,104 +1,95 @@
-
-"""
-Практическая работа №2 (Вариант 4).
-Расчёт стоимости покупки: несколько товаров подряд.
-Скидка: >= 15000 -> 15%, >= 10000 -> 10%, >= 5000 -> 5%.
-"""
-
-items = []
-
 """
 Практическая работа №3 (Вариант 4).
-Расчёт стоимости покупки через аргументы командной строки.
-
-Примеры:
-    python main.py "Wireless Mouse" 2000 --quantity 2
-    python main.py "Keyboard" 4500 --quantity 2 --discount 10 --currency USD --verbose
-    python main.py --help
+Расчёт стоимости покупки с учётом скидки через аргументы командной строки.
 """
 
 import argparse
 import sys
-
-from logger import log_error
-from purchase import calculate_purchase
+from datetime import datetime
 
 
-class LoggingArgumentParser(argparse.ArgumentParser):
-    """argparse, который логирует ошибки разбора в errors.log."""
-
-    def error(self, message):
-        exc = ValueError(message)
-        log_error(exc, "Error while parsing command-line arguments.")
-        self.print_usage(sys.stderr)
-        self.exit(2, f"{self.prog}: error: {message}\n")
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = LoggingArgumentParser(
-        description="Расчёт стоимости покупки с учётом скидки.",
+def log_error(exc, message):
+    """Записывает ошибку в файл errors.log в режиме добавления."""
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    entry = (
+        f"[{timestamp}] {type(exc).__name__}:\n"
+        f"{exc}\n"
+        f"Message: {message}\n\n"
     )
+    with open("errors.log", "a", encoding="utf-8") as f:
+        f.write(entry)
+
+
+def main():
+    # Настройка аргументов командной строки
+    parser = argparse.ArgumentParser(description="Расчёт стоимости покупки")
     parser.add_argument("product", help="Название товара")
-    parser.add_argument("price", type=float, help="Цена за единицу")
-    parser.add_argument(
-        "--quantity", "-q", type=int, default=1,
-        help="Количество товара (по умолчанию 1)",
-    )
-    parser.add_argument(
-        "--discount", "-d", type=float, default=None,
-        help="Скидка в процентах (0–100). Если не задана — "
-             "применяются правила: >=15000:15%%, >=10000:10%%, >=5000:5%%",
-    )
-    parser.add_argument(
-        "--currency", "-c", default="RUB",
-        help="Валюта (RUB, USD, EUR, ...). По умолчанию RUB",
-    )
-    parser.add_argument(
-        "--verbose", "-v", action="store_true",
-        help="Подробный вывод расчёта",
-    )
-    return parser
+    parser.add_argument("price", type=float, help="Цена товара")
+    parser.add_argument("--quantity", type=int, default=1, help="Количество товара")
+    parser.add_argument("--discount", type=float, default=None, help="Размер скидки в процентах")
+    parser.add_argument("--currency", default="RUB", help="Валюта")
+    parser.add_argument("--verbose", action="store_true", help="Подробный вывод")
 
-
-def main(argv=None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
+    # Перехватываем ошибки argparse (например, если price ввели буквами)
     try:
+        args = parser.parse_args()
+    except SystemExit as e:
+        if e.code != 0: # Если это не вызов --help
+            log_error(ValueError("Ошибка парсинга аргументов"), "Ошибка при вводе аргументов командной строки")
+        sys.exit(e.code)
+
+    # Основная логика с обработкой исключений
+    try:
+        # Проверки на корректность ввода
         if not args.product.strip():
-            raise ValueError("Product name must not be empty.")
+            raise ValueError("Название товара не должно быть пустым.")
+        if args.price <= 0:
+            raise ValueError("Цена должна быть больше нуля.")
+        if args.quantity <= 0:
+            raise ValueError("Количество должно быть больше нуля.")
+        
+        # Вычисление суммы
+        total = args.price * args.quantity
+        
+        # Определение скидки
+        if args.discount is not None:
+            if not (0 <= args.discount <= 100):
+                raise ValueError("Скидка должна быть от 0 до 100%.")
+            discount_percent = args.discount
+        else:
+            if total >= 15000:
+                discount_percent = 15
+            elif total >= 10000:
+                discount_percent = 10
+            elif total >= 5000:
+                discount_percent = 5
+            else:
+                discount_percent = 0
 
-        result = calculate_purchase(
-            price=args.price,
-            quantity=args.quantity,
-            discount=args.discount,
-            currency=args.currency,
-        )
+        discount_amount = total * discount_percent / 100
+        final_price = total - discount_amount
 
-        cur = result["currency"]
+        # Вывод результатов
         if args.verbose:
             print(f"Product: {args.product}")
-            print(f"Price: {result['price']:g} {cur}")
-            print(f"Quantity: {result['quantity']}")
-            print(f"Total price: {result['total']:g} {cur}")
-            print(f"Discount: {result['discount']:g}%")
-            print(f"Discount amount: {result['discount_amount']:g} {cur}")
-        print(f"Final price: {result['final_price']:g} {cur}")
-        return 0
+            print(f"Price: {args.price:g}")
+            print(f"Quantity: {args.quantity}")
+            print(f"Total price: {total:g}")
+        
+        print(f"Discount: {discount_percent:g}%")
+        print(f"Discount amount: {discount_amount:g}")
+        print(f"Final price: {final_price:g} {args.currency}")
 
     except ValueError as e:
-        log_error(e, "Error while validating purchase arguments.")
+        # Логирование и вывод ошибки для пользователя
+        log_error(e, "Ошибка при проверке аргументов или выполнении расчёта")
         print(f"Ошибка: {e}")
-        return 1
-    except ZeroDivisionError as e:
-        log_error(e, "Error while calculating discount.")
-        print("Ошибка: деление на ноль при расчёте скидки.")
-        return 1
+        sys.exit(1)
     except Exception as e:
-        log_error(e, "Unexpected error during purchase calculation.")
-        print("Произошла непредвиденная ошибка. Подробности в errors.log.")
-        return 1
+        log_error(e, "Непредвиденная ошибка при выполнении программы")
+        print("Произошла непредвиденная ошибка. Подробности в errors.log")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
