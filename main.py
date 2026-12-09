@@ -7,50 +7,98 @@
 
 items = []
 
-while True:
+"""
+Практическая работа №3 (Вариант 4).
+Расчёт стоимости покупки через аргументы командной строки.
+
+Примеры:
+    python main.py "Wireless Mouse" 2000 --quantity 2
+    python main.py "Keyboard" 4500 --quantity 2 --discount 10 --currency USD --verbose
+    python main.py --help
+"""
+
+import argparse
+import sys
+
+from logger import log_error
+from purchase import calculate_purchase
+
+
+class LoggingArgumentParser(argparse.ArgumentParser):
+    """argparse, который логирует ошибки разбора в errors.log."""
+
+    def error(self, message):
+        exc = ValueError(message)
+        log_error(exc, "Error while parsing command-line arguments.")
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: error: {message}\n")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = LoggingArgumentParser(
+        description="Расчёт стоимости покупки с учётом скидки.",
+    )
+    parser.add_argument("product", help="Название товара")
+    parser.add_argument("price", type=float, help="Цена за единицу")
+    parser.add_argument(
+        "--quantity", "-q", type=int, default=1,
+        help="Количество товара (по умолчанию 1)",
+    )
+    parser.add_argument(
+        "--discount", "-d", type=float, default=None,
+        help="Скидка в процентах (0–100). Если не задана — "
+             "применяются правила: >=15000:15%%, >=10000:10%%, >=5000:5%%",
+    )
+    parser.add_argument(
+        "--currency", "-c", default="RUB",
+        help="Валюта (RUB, USD, EUR, ...). По умолчанию RUB",
+    )
+    parser.add_argument(
+        "--verbose", "-v", action="store_true",
+        help="Подробный вывод расчёта",
+    )
+    return parser
+
+
+def main(argv=None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
     try:
-        name = input("Название товара: ")
-        price = float(input("Цена: "))
-        count = int(input("Количество: "))
-    except ValueError:
-        print("Ошибка: введены некорректные данные")
-        continue
+        if not args.product.strip():
+            raise ValueError("Product name must not be empty.")
 
-    if not name.strip():
-        print("Ошибка: название товара не должно быть пустым")
-        continue
-    if price <= 0 or count <= 0:
-        print("Ошибка: цена и количество должны быть положительными")
-        continue
+        result = calculate_purchase(
+            price=args.price,
+            quantity=args.quantity,
+            discount=args.discount,
+            currency=args.currency,
+        )
 
-    items.append((name, price, count))
+        cur = result["currency"]
+        if args.verbose:
+            print(f"Product: {args.product}")
+            print(f"Price: {result['price']:g} {cur}")
+            print(f"Quantity: {result['quantity']}")
+            print(f"Total price: {result['total']:g} {cur}")
+            print(f"Discount: {result['discount']:g}%")
+            print(f"Discount amount: {result['discount_amount']:g} {cur}")
+        print(f"Final price: {result['final_price']:g} {cur}")
+        return 0
 
-    answer = input("Добавить ещё один товар? (да/нет): ").strip().lower()
-    if answer == "нет":
-        break
-    elif answer != "да":
-        print("Ошибка: введите 'да' или 'нет'. Считаем, что вы ответили 'да'.")
+    except ValueError as e:
+        log_error(e, "Error while validating purchase arguments.")
+        print(f"Ошибка: {e}")
+        return 1
+    except ZeroDivisionError as e:
+        log_error(e, "Error while calculating discount.")
+        print("Ошибка: деление на ноль при расчёте скидки.")
+        return 1
+    except Exception as e:
+        log_error(e, "Unexpected error during purchase calculation.")
+        print("Произошла непредвиденная ошибка. Подробности в errors.log.")
+        return 1
 
-print("\n=== Чек ===")
-total = 0
-for name, price, count in items:
-    summa = price * count
-    total += summa
-    print(f"{name}: {price} x {count} = {summa}")
 
-if total >= 15000:
-    skidka = 15
-elif total >= 10000:
-    skidka = 10
-elif total >= 5000:
-    skidka = 5
-else:
-    skidka = 0
-
-rub = total * skidka / 100
-itog = total - rub
-
-print("\nСумма без скидки:", total)
-print("Скидка в процентах:", skidka, "%")
-print("Скидка в рублях:", rub)
-print("Итоговая цена:", itog)
+if __name__ == "__main__":
+    sys.exit(main())
